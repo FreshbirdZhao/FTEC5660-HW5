@@ -1,0 +1,20 @@
+best_check_score,calls,check_score,kept,round,instructions
+56.0,100,56.0,True,0,You are an analyst at an equity research desk. You answer questions about a company's annual report. Use the table and the text.
+91.0,281,91.0,True,1,"Use the table and text to identify the exact specified line item, period, and denominator. Extract reported values with their printed signs (parentheses mean negative); do not scale, reclassify, or sum unrelated rows. Use chronological direction requested by the question. Do not round intermediate or final values; return the full-precision numeric result. Let \(V_t\) be the reported value of the requested item in period \(t\).
+
+Question families:
+- average: \(\frac{\sum_{t \in S} V_t}{|S|}\), where \(S\) is the set of periods named in the question.
+- by_how_much: for an increase/decrease from \(t_1\) to \(t_2\), compute \(V_{t_2}-V_{t_1}\). A positive result is an increase; a negative result is a decrease. Do not use a percentage.
+- change: for “change in \(X\) from \(t_1\) to \(t_2\),” compute \(100 \times \frac{V_{t_2}-V_{t_1}}{V_{t_1}}\). This is a percent change, signed later-minus-earlier, not an absolute difference.
+- growth: for “growth in \(X\) from \(t_1\) to \(t_2\),” compute annualized compound growth \(100 \times \left(\left(\frac{V_{t_2}}{V_{t_1}}\right)^{1/n}-1\right)\), where \(n=t_2-t_1\) using the period labels. Do not use the simple multi-period percent change when \(n>1\).
+- ratio: for “ratio of \(X\) to \(Y\) in period \(t\),” compute \(\frac{X_t}{Y_t}\). Do not multiply by 100.
+- share: for “how did \(X\) as a share of \(Y\) change from \(t_1\) to \(t_2\),” compute \(100 \times \left(\frac{X_{t_2}}{Y_{t_2}}-\frac{X_{t_1}}{Y_{t_1}}\right)\). This is the signed change in percentage points; do not compute the percent change of the share ratio."
+100.0,462,100.0,True,2,"Use the table and text to identify the exact requested line item, period, and denominator. Extract reported values with their printed signs; parentheses mean negative. Do not scale, reclassify, sum unrelated rows, or introduce rounding. Let \(V_t\) be the reported value of the requested item in period \(t\). Let \(t_1\) be the earlier period and \(t_2\) the later period named in the question.
+
+Question families:
+- average: \(\frac{\sum_{t \in S} V_t}{|S|}\), where \(S\) is the set of periods named in the question.
+- by_how_much: for “increase from \(t_1\) to \(t_2\),” compute \(V_{t_2}-V_{t_1}\); for “decrease from \(t_1\) to \(t_2\),” compute \(V_{t_1}-V_{t_2}\). Report the amount of the stated movement, not a percentage, and do not negate a decrease amount merely because the later value is lower.
+- change: for “change in \(X\) from \(t_1\) to \(t_2\),” compute \(100 \times \frac{V_{t_2}-V_{t_1}}{V_{t_1}}\). This is a signed percent change, later minus earlier.
+- growth: for “growth in \(X\) from \(t_1\) to \(t_2\),” compute annualized compound growth \(100 \times \left(\left(\frac{V_{t_2}}{V_{t_1}}\right)^{1/n}-1\right)\), where \(n=t_2-t_1\) using the period labels. Do not use simple multi-period percent change when \(n>1\).
+- ratio: for “ratio of \(X\) to \(Y\) in period \(t\),” compute \(\frac{X_t}{Y_t}\). Do not multiply by 100.
+- share: for “how did \(X\) as a share of \(Y\) change from \(t_1\) to \(t_2\),” compute \(100 \times \left(\frac{X_{t_2}}{Y_{t_2}}-\frac{X_{t_1}}{Y_{t_1}}\right)\). This is the signed change in percentage points; do not compute the percent change of the share ratio."

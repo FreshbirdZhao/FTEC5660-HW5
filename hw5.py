@@ -67,9 +67,51 @@ def answer(llm: Any, instructions: str, item: dict) -> float | None:
     This simple version makes one call. You may change it, e.g. ask for a
     formula and compute it with calc(formula), the provided calculator.
     """
-    reply = ask(llm, instructions + "\n" + ANSWER_FORMAT,
+    format_prompt = (
+        '\nReturn JSON only: {"formula": "arithmetic expression", "answer": number}. '
+        'Select the relevant cells and substitute their numeric values into the '
+        'formula. Use only numbers, parentheses, +, -, *, /, ** and abs(). '
+        'Preserve full precision; never round intermediate or final values. '
+        'Use the table units and express percentages as numbers, e.g. 12.5. '
+        'Match years to their column headers carefully, including reversed columns. '
+        'Parentheses around a table value indicate a negative number. '
+        'Follow the learned question-specific conventions in the instructions.'
+    )
+    reply = ask(llm, instructions + format_prompt,
                 item["report"] + "\n\nQUESTION: " + item["question"])
-    return to_float(parse_json(reply).get("answer"))
+    parsed = parse_json(reply)
+    calculated = calc(parsed.get("formula", ""))
+    result = calculated if calculated is not None else to_float(parsed.get("answer"))
+    return result if result is not None and float('-inf') < result < float('inf') else None
+
+
+def question_kind(question: str) -> str:
+    """Match the question template, ignoring keywords inside line-item names."""
+    text = " ".join(question.lower().split())
+    if text.startswith("by how much "):
+        return "by_how_much"
+    if text.startswith("how did ") and " as a share of " in text:
+        return "share"
+    match = re.match(r"what was the (growth|change|average|ratio)\b", text)
+    return match.group(1) if match else "other"
+
+
+def optimizer_examples(rows: list[dict], round_number: int) -> str:
+    """Balance error evidence across question families, retaining successes."""
+    rng = random.Random(5660 + round_number)
+    grouped: dict[str, list[dict]] = {}
+    for row in rows:
+        grouped.setdefault(question_kind(row["question"]), []).append(row)
+    examples = []
+    for kind, group in sorted(grouped.items()):
+        wrong = [row for row in group if not row["correct"]]
+        right = [row for row in group if row["correct"]]
+        rng.shuffle(wrong)
+        rng.shuffle(right)
+        selected = wrong[:4] + right[:2]
+        examples.append(f"QUESTION FAMILY: {kind}; {len(wrong)}/{len(group)} wrong\n"
+                        + "\n\n".join(mistake_text(row) for row in selected))
+    return "\n\n".join(examples)
 
 
 def improve(llm: Any, llm_creative: Any, learn: list[dict], check: list[dict],
@@ -96,9 +138,75 @@ def improve(llm: Any, llm_creative: Any, learn: list[dict], check: list[dict],
     history: one dictionary per round, e.g.
         {"round": 1, "check_score": 71.0, "kept": True, "instructions": "..."}
     """
-    ### YOUR CODE HERE
     history: list[dict] = []
-    return INITIAL_INSTRUCTIONS, history
+    best = INITIAL_INSTRUCTIONS
+    rounds = max(0, min(max_rounds, MAX_ROUNDS))
+    if not learn or not check:
+        return best, history
+    calls_used = 0
+    budget = MAX_CALLS
+    if callable(getattr(llm, "calls", None)):
+        budget = min(budget, getattr(llm, "limit", MAX_CALLS) - llm.calls())
+    if len(check) > budget:
+        return best, history
+    best_score, _ = score(llm, best, check)
+    calls_used += len(check)
+    history.append({"round": 0, "check_score": best_score,
+                    "best_check_score": best_score, "kept": True,
+                    "calls": calls_used, "instructions": best})
+    learn_rows = None
+    rejected = "None."
+    failures = 0
+    optimizer_system = (
+        "You optimize an equity research analyst's instructions using labeled "
+        "training examples. Infer the desk's conventions from the numeric targets "
+        "and report cells, not from conventional finance definitions. For each "
+        "question family, work out formulas that reproduce multiple targets. "
+        "Distinguish units, denominator, chronological direction, sign, and time "
+        "intervals. Separate extraction/arithmetic failures from convention errors. "
+        "Preserve rules supported by successful examples. Do not memorize company "
+        "names, item IDs, years or individual answers. Never introduce rounding. "
+        "Return only complete, concise replacement analyst instructions, with "
+        "explicit symbolic formulas and definitions for the question families. "
+        "Do not include your analysis, examples, markdown fences or a preamble."
+    )
+    for round_number in range(1, rounds + 1):
+        required = (len(learn) if learn_rows is None else 0) + 1 + len(check)
+        if calls_used + required > budget or best_score >= 100:
+            break
+        if learn_rows is None:
+            _, learn_rows = score(llm, best, learn)
+            calls_used += len(learn)
+        prompt = (f"CURRENT INSTRUCTIONS:\n{best}\n\n"
+                  f"LAST REJECTED ATTEMPT (avoid repeating it):\n{rejected}\n\n"
+                  "TRAINING EVIDENCE (correct examples protect existing behavior):\n"
+                  + optimizer_examples(learn_rows, round_number))
+        candidate = ask(llm_creative, optimizer_system, prompt).strip()
+        calls_used += 1
+        valid = bool(candidate) and candidate != best and len(candidate) <= 16000
+        candidate_score = None
+        kept = False
+        if valid:
+            candidate_score, _ = score(llm, candidate, check)
+            calls_used += len(check)
+            kept = candidate_score > best_score
+        if kept:
+            best, best_score = candidate, candidate_score
+            learn_rows = None
+            rejected = "None."
+            failures = 0
+        else:
+            rejected = (f"Check accuracy: {candidate_score}; incumbent: {best_score}.\n"
+                        + candidate) if valid else "Empty, duplicate or oversized response."
+            failures += 1
+        history.append({"round": round_number, "check_score": candidate_score,
+                        "best_check_score": best_score, "kept": kept,
+                        "calls": calls_used, "instructions": candidate})
+        print(f"Round {round_number}: check={candidate_score}, "
+              f"best={best_score:.1f}, kept={kept}", flush=True)
+        if failures >= 2:
+            break
+    return best, history
 
 
 # Everything below is provided. No edits are needed.
